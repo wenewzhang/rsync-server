@@ -120,6 +120,8 @@ rsync -avz --port 873 rsync://rsyncuser@$HOST/movies/ /local/movies/
      `authorized_keys`，页面展示并可下载私钥(`.key`)与公钥(`.pub`)。
    - 页面底部显示共享目录名称（rsync 模块名，来自 `RSYNC_MODULE`）及一条可直接使用的
      `rsync` 同步命令（主机地址取自浏览器访问的 Host）。
+3. **多语言**：页面右上角可通过「中文 / English」按钮切换界面语言，选择会保存在浏览器
+   Cookie 中，下次访问自动生效（对首次设置页、登录页和管理页均有效）。
 
 WebUI 的设置与证书持久化在 `./config`：
 

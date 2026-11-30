@@ -6,6 +6,7 @@ Features:
   - login-protected dashboard
   - change rsync access username/password at runtime
   - generate SSH client certificates (ed25519 key pairs) and download them
+  - language switch between Chinese and English (persisted in a cookie)
 """
 
 import hashlib
@@ -34,6 +35,124 @@ os.makedirs(KEYS_DIR, exist_ok=True)
 
 SESSIONS = {}
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
+SUPPORTED_LANGS = ("zh", "en")
+
+# User-facing strings. "zh" is the fallback for any missing key.
+TRANSLATIONS = {
+    "zh": {
+        "setup_title": "首次设置",
+        "setup_intro": "为 WebUI 创建管理员账号，用于登录管理界面。",
+        "admin_username": "管理员用户名",
+        "admin_password": "管理员密码（至少 6 位）",
+        "confirm_password": "确认密码",
+        "create_admin": "创建管理员",
+        "setup_error": "用户名不能为空，密码至少 6 位且两次输入必须一致",
+        "login": "登录",
+        "username": "用户名",
+        "password": "密码",
+        "login_error": "用户名或密码错误",
+        "dashboard_title": "rsync-server 管理",
+        "logout": "退出登录",
+        "credentials": "rsync 访问凭据",
+        "current_user": "当前用户名：",
+        "credentials_hint": "修改后立即对 rsync daemon 与 SSH 生效。",
+        "username_label": "用户名",
+        "password_label": "密码",
+        "save_apply": "保存并应用",
+        "genkey_title": "生成客户端证书（SSH 密钥对）",
+        "genkey_hint": (
+            "生成 ed25519 密钥对，公钥自动加入该用户的 <code>authorized_keys</code>，"
+            "用私钥可通过 rsync over SSH 访问。"
+        ),
+        "cert_name": "证书名称",
+        "comment": "备注（可选）",
+        "genkey_btn": "生成证书",
+        "key_generated": "证书 <code>{name}</code> 已生成",
+        "key_warning": "请妥善保存私钥，它只在此处和容器内 <code>/config/keys</code> 中保存。",
+        "private_key": "私钥",
+        "download_priv": "下载私钥 (.key)",
+        "public_key": "公钥",
+        "download_pub": "下载公钥 (.pub)",
+        "generated_keys": "已生成的证书",
+        "no_keys": "暂无已生成的证书",
+        "shared_dirs": "共享目录",
+        "modules_hint": "rsync daemon 模块及容器内路径：",
+        "sync_title": "用 rsync 来同步共享目录的数据",
+        "sync_hint": "在客户端执行以下命令，按提示输入上面设置的密码即可同步：",
+        "ssh_hint": "也可通过 SSH（端口 {port}）直接访问容器内路径，例如：",
+        "local_dir": "/本地目录/",
+        "invalid_credentials": "用户名或密码无效",
+        "done": "操作完成",
+        "invalid_cert_name": "证书名称无效（仅允许字母、数字、下划线、点与连字符）",
+        "key_generated_flash": "证书已生成",
+        "genkey_failed": "生成失败",
+    },
+    "en": {
+        "setup_title": "Initial Setup",
+        "setup_intro": "Create an admin account for the WebUI to access the management interface.",
+        "admin_username": "Admin username",
+        "admin_password": "Admin password (at least 6 characters)",
+        "confirm_password": "Confirm password",
+        "create_admin": "Create admin",
+        "setup_error": "Username cannot be empty, password must be at least 6 characters and both entries must match",
+        "login": "Log in",
+        "username": "Username",
+        "password": "Password",
+        "login_error": "Invalid username or password",
+        "dashboard_title": "rsync-server Admin",
+        "logout": "Log out",
+        "credentials": "rsync access credentials",
+        "current_user": "Current username: ",
+        "credentials_hint": "Changes take effect immediately for the rsync daemon and SSH.",
+        "username_label": "Username",
+        "password_label": "Password",
+        "save_apply": "Save and apply",
+        "genkey_title": "Generate client certificate (SSH key pair)",
+        "genkey_hint": (
+            "Generate an ed25519 key pair. The public key is automatically added to the "
+            "user's <code>authorized_keys</code>; the private key can be used for rsync over SSH."
+        ),
+        "cert_name": "Certificate name",
+        "comment": "Comment (optional)",
+        "genkey_btn": "Generate certificate",
+        "key_generated": "Certificate <code>{name}</code> generated",
+        "key_warning": (
+            "Keep the private key safe — it is only stored here and in "
+            "<code>/config/keys</code> inside the container."
+        ),
+        "private_key": "Private key",
+        "download_priv": "Download private key (.key)",
+        "public_key": "Public key",
+        "download_pub": "Download public key (.pub)",
+        "generated_keys": "Generated certificates",
+        "no_keys": "No certificates generated yet",
+        "shared_dirs": "Shared directories",
+        "modules_hint": "rsync daemon modules and their paths inside the container:",
+        "sync_title": "Sync data in shared directories with rsync",
+        "sync_hint": "Run the following commands on the client and enter the password set above when prompted:",
+        "ssh_hint": "You can also access paths inside the container directly over SSH (port {port}), for example:",
+        "local_dir": "/local/dir/",
+        "invalid_credentials": "Invalid username or password",
+        "done": "Operation completed",
+        "invalid_cert_name": "Invalid certificate name (only letters, digits, underscores, dots and hyphens are allowed)",
+        "key_generated_flash": "Certificate generated",
+        "genkey_failed": "Generation failed",
+    },
+}
+
+
+def tr(lang, key):
+    table = TRANSLATIONS.get(lang) or TRANSLATIONS["zh"]
+    return table.get(key, TRANSLATIONS["zh"].get(key, key))
+
+
+def get_lang(handler):
+    jar = http.cookies.SimpleCookie()
+    jar.load(handler.headers.get("Cookie", ""))
+    morsel = jar.get("webui_lang")
+    if morsel and morsel.value in SUPPORTED_LANGS:
+        return morsel.value
+    return "zh"
 
 
 def pw_hash(password, salt_hex):
@@ -116,45 +235,64 @@ STYLE = """
  code{background:#f0f1f4;padding:2px 6px;border-radius:4px;font-size:13px}
  p{font-size:14px;color:#555}
  li{margin:6px 0}
+ .langbar{display:flex;justify-content:flex-end;align-items:center;gap:8px;
+       font-size:13px;margin-bottom:14px}
+ .langlabel{color:#666}
+ .langbar a{color:#2563eb;padding:3px 10px;border-radius:5px;
+       border:1px solid #cfd4dc;background:#fff}
+ .langbar a.active{background:#2563eb;color:#fff;border-color:#2563eb;font-weight:600}
+ .langbar a:hover{text-decoration:none}
 </style>
 """
 
 
-def page(title, body):
+def lang_bar(lang):
+    zh_cls = "active" if lang == "zh" else ""
+    en_cls = "active" if lang == "en" else ""
+    return (
+        '<div class=langbar><span class=langlabel>🌐 语言 / Language:</span> '
+        f'<a class="{zh_cls}" href="/lang?lang=zh">中文</a>'
+        f'<a class="{en_cls}" href="/lang?lang=en">English</a></div>'
+    )
+
+
+def page(title, body, lang="zh"):
     return (
         "<!doctype html><html><head><meta charset=utf-8>"
         "<meta name=viewport content='width=device-width,initial-scale=1'>"
         f"<title>{esc(title)}</title>{STYLE}</head><body><div class=wrap>"
-        f"{body}</div></body></html>"
+        f"{lang_bar(lang)}{body}</div></body></html>"
     ).encode()
 
 
-def setup_page(msg=""):
+def setup_page(msg="", lang="zh"):
+    T = lambda k: tr(lang, k)
     m = f"<div class='msg err'>{esc(msg)}</div>" if msg else ""
     body = f"""
-    <div class=card><h1>首次设置</h1>
+    <div class=card><h1>{T('setup_title')}</h1>
     {m}
-    <p>为 WebUI 创建管理员账号，用于登录管理界面。</p>
+    <p>{T('setup_intro')}</p>
     <form method=post action=/setup>
-      <label>管理员用户名</label><input type=text name=username required>
-      <label>管理员密码（至少 6 位）</label>
+      <label>{T('admin_username')}</label><input type=text name=username required>
+      <label>{T('admin_password')}</label>
       <input type=password name=password required minlength=6>
-      <label>确认密码</label><input type=password name=confirm required minlength=6>
-      <button>创建管理员</button>
+      <label>{T('confirm_password')}</label><input type=password name=confirm required minlength=6>
+      <button>{T('create_admin')}</button>
     </form></div>"""
-    return page("首次设置 - rsync-server", body)
+    return page(f"{T('setup_title')} - rsync-server", body, lang)
 
 
-def login_page(msg=""):
+def login_page(msg="", lang="zh"):
+    T = lambda k: tr(lang, k)
     m = f"<div class='msg err'>{esc(msg)}</div>" if msg else ""
     body = f"""
-    <div class=card><h1>登录</h1>{m}
+    <div class=card><h1>{T('login')}</h1>{m}
     <form method=post action=/login>
-      <label>用户名</label><input type=text name=username required>
-      <label>密码</label><input type=password name=password required>
-      <button>登录</button>
+      <label>{T('username')}</label><input type=text name=username required>
+      <label>{T('password')}</label><input type=password name=password required>
+      <button>{T('login')}</button>
     </form></div>"""
-    return page("登录 - rsync-server", body)
+    return page(f"{T('login')} - rsync-server", body, lang)
 
 
 def current_user():
@@ -193,7 +331,7 @@ def read_key(name, private):
         return f.read()
 
 
-def generated_key_block(session):
+def generated_key_block(session, T):
     name = session.pop("show_key", None)
     if not name or not NAME_RE.match(name):
         return ""
@@ -204,18 +342,19 @@ def generated_key_block(session):
         return ""
     return f"""
       <div style="margin-top:18px;border-top:1px solid #e2e5ea;padding-top:14px">
-        <h3>证书 <code>{esc(name)}</code> 已生成</h3>
-        <p>请妥善保存私钥，它只在此处和容器内 <code>/config/keys</code> 中保存。</p>
-        <label>私钥</label>
+        <h3>{T('key_generated').format(name=esc(name))}</h3>
+        <p>{T('key_warning')}</p>
+        <label>{T('private_key')}</label>
         <textarea readonly>{esc(priv)}</textarea>
-        <a href="/download?name={esc(name)}&type=priv">下载私钥 (.key)</a>
-        <label>公钥</label>
+        <a href="/download?name={esc(name)}&type=priv">{T('download_priv')}</a>
+        <label>{T('public_key')}</label>
         <textarea readonly>{esc(pub)}</textarea>
-        <a href="/download?name={esc(name)}&type=pub">下载公钥 (.pub)</a>
+        <a href="/download?name={esc(name)}&type=pub">{T('download_pub')}</a>
       </div>"""
 
 
-def dashboard(session, flash=None, host="127.0.0.1"):
+def dashboard(session, flash=None, host="127.0.0.1", lang="zh"):
+    T = lambda k: tr(lang, k)
     user = current_user()
     user_esc = esc(user)
     modules = module_list()
@@ -224,7 +363,7 @@ def dashboard(session, flash=None, host="127.0.0.1"):
         for name, path in modules
     )
     commands = "\n".join(
-        f"rsync -avz --port {RSYNC_PORT} rsync://{user}@{host}/{name}/ /本地目录/"
+        f"rsync -avz --port {RSYNC_PORT} rsync://{user}@{host}/{name}/ {T('local_dir')}"
         for name, _ in modules
     )
     f = ""
@@ -234,51 +373,50 @@ def dashboard(session, flash=None, host="127.0.0.1"):
 
     items = "".join(
         f"<li><code>{esc(n)}</code> — "
-        f"<a href='/download?name={esc(n)}&type=priv'>私钥</a> · "
-        f"<a href='/download?name={esc(n)}&type=pub'>公钥</a></li>"
+        f"<a href='/download?name={esc(n)}&type=priv'>{T('private_key')}</a> · "
+        f"<a href='/download?name={esc(n)}&type=pub'>{T('public_key')}</a></li>"
         for n in key_list()
-    ) or "<li>暂无已生成的证书</li>"
+    ) or f"<li>{T('no_keys')}</li>"
 
     body = f"""
-    <div class=top><h1>rsync-server 管理</h1><a href=/logout>退出登录</a></div>
+    <div class=top><h1>{T('dashboard_title')}</h1><a href=/logout>{T('logout')}</a></div>
     {f}
     <div class=card>
-      <h2>rsync 访问凭据</h2>
-      <p>当前用户名：<code>{user_esc}</code>。修改后立即对 rsync daemon 与 SSH 生效。</p>
+      <h2>{T('credentials')}</h2>
+      <p>{T('current_user')}<code>{user_esc}</code>。{T('credentials_hint')}</p>
       <form method=post action=/credentials>
-        <label>用户名</label>
+        <label>{T('username_label')}</label>
         <input type=text name=user value="{user_esc}" required>
-        <label>密码</label>
+        <label>{T('password_label')}</label>
         <input type=password name=password required>
-        <button>保存并应用</button>
+        <button>{T('save_apply')}</button>
       </form>
     </div>
     <div class=card>
-      <h2>生成客户端证书（SSH 密钥对）</h2>
-      <p>生成 ed25519 密钥对，公钥自动加入该用户的 <code>authorized_keys</code>，
-         用私钥可通过 rsync over SSH 访问。</p>
+      <h2>{T('genkey_title')}</h2>
+      <p>{T('genkey_hint')}</p>
       <form method=post action=/genkey>
-        <label>证书名称</label>
+        <label>{T('cert_name')}</label>
         <input type=text name=name placeholder=rsync-client required>
-        <label>备注（可选）</label>
+        <label>{T('comment')}</label>
         <input type=text name=comment placeholder=rsync-client>
-        <button>生成证书</button>
+        <button>{T('genkey_btn')}</button>
       </form>
-      {generated_key_block(session)}
-      <h3 style="margin-top:22px">已生成的证书</h3>
+      {generated_key_block(session, T)}
+      <h3 style="margin-top:22px">{T('generated_keys')}</h3>
       <ul>{items}</ul>
     </div>
     <div class=card>
-      <h2>共享目录</h2>
-      <p>rsync daemon 模块及容器内路径：</p>
+      <h2>{T('shared_dirs')}</h2>
+      <p>{T('modules_hint')}</p>
       <ul>{module_items}</ul>
-      <h3 style="margin-top:18px">用 rsync 来同步共享目录的数据</h3>
-      <p>在客户端执行以下命令，按提示输入上面设置的密码即可同步：</p>
+      <h3 style="margin-top:18px">{T('sync_title')}</h3>
+      <p>{T('sync_hint')}</p>
       <textarea readonly style="height:{40 + 20 * len(modules)}px">{esc(commands)}</textarea>
-      <p>也可通过 SSH（端口 {SSH_PORT}）直接访问容器内路径，例如：
-         <code>rsync -avz -e "ssh -p {SSH_PORT}" {esc(user)}@{esc(host)}:{esc(modules[0][1])}/ /本地目录/</code></p>
+      <p>{T('ssh_hint').format(port=SSH_PORT)}
+         <code>rsync -avz -e "ssh -p {SSH_PORT}" {esc(user)}@{esc(host)}:{esc(modules[0][1])}/ {T('local_dir')}</code></p>
     </div>"""
-    return page("管理 - rsync-server", body)
+    return page(f"{T('dashboard_title')} - rsync-server", body, lang)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -323,9 +461,22 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         _, session = self._session()
+        lang = get_lang(self)
 
         if path == "/favicon.ico":
             self._send(204)
+            return
+
+        if path == "/lang":
+            new_lang = parse_qs(parsed.query).get("lang", [""])[0]
+            if new_lang not in SUPPORTED_LANGS:
+                new_lang = "zh"
+            self._redirect(
+                "/",
+                cookie=(
+                    f"webui_lang={new_lang}; Path=/; Max-Age=31536000; SameSite=Lax"
+                ),
+            )
             return
 
         if path == "/logout":
@@ -367,10 +518,10 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if load_admin() is None:
-            self._send(200, setup_page())
+            self._send(200, setup_page(lang=lang))
             return
         if not session:
-            self._send(200, login_page())
+            self._send(200, login_page(lang=lang))
             return
         self._send(
             200,
@@ -378,11 +529,13 @@ class Handler(BaseHTTPRequestHandler):
                 session,
                 session.pop("flash", None),
                 host=self._request_host(),
+                lang=lang,
             ),
         )
 
     def do_POST(self):
         path = urlparse(self.path).path
+        lang = get_lang(self)
         length = int(self.headers.get("Content-Length", "0"))
         data = parse_qs(self.rfile.read(length).decode())
 
@@ -394,7 +547,7 @@ class Handler(BaseHTTPRequestHandler):
             password = data.get("password", [""])[0]
             confirm = data.get("confirm", [""])[0]
             if not username or len(password) < 6 or password != confirm:
-                self._send(200, setup_page("用户名不能为空，密码至少 6 位且两次输入必须一致"))
+                self._send(200, setup_page(tr(lang, "setup_error"), lang))
                 return
             save_admin(username, password)
             token = secrets.token_hex(24)
@@ -408,7 +561,7 @@ class Handler(BaseHTTPRequestHandler):
             username = data.get("username", [""])[0].strip()
             password = data.get("password", [""])[0]
             if not check_admin(username, password):
-                self._send(200, login_page("用户名或密码错误"))
+                self._send(200, login_page(tr(lang, "login_error"), lang))
                 return
             token = secrets.token_hex(24)
             SESSIONS[token] = {"user": username}
@@ -426,10 +579,10 @@ class Handler(BaseHTTPRequestHandler):
             user = data.get("user", [""])[0].strip()
             password = data.get("password", [""])[0]
             if not NAME_RE.match(user) or not password:
-                session["flash"] = (False, "用户名或密码无效")
+                session["flash"] = (False, tr(lang, "invalid_credentials"))
             else:
                 code, out = run_helper("credentials", user, password)
-                session["flash"] = (code == 0, out or "操作完成")
+                session["flash"] = (code == 0, out or tr(lang, "done"))
             self._redirect("/")
             return
 
@@ -437,18 +590,15 @@ class Handler(BaseHTTPRequestHandler):
             name = data.get("name", [""])[0].strip()
             comment = data.get("comment", [""])[0].strip() or name
             if not NAME_RE.match(name):
-                session["flash"] = (
-                    False,
-                    "证书名称无效（仅允许字母、数字、下划线、点与连字符）",
-                )
+                session["flash"] = (False, tr(lang, "invalid_cert_name"))
                 self._redirect("/")
                 return
             code, out = run_helper("genkey", name, comment)
             if code == 0:
                 session["show_key"] = name
-                session["flash"] = (True, out or "证书已生成")
+                session["flash"] = (True, out or tr(lang, "key_generated_flash"))
             else:
-                session["flash"] = (False, out or "生成失败")
+                session["flash"] = (False, out or tr(lang, "genkey_failed"))
             self._redirect("/")
             return
 
