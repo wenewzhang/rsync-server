@@ -1,0 +1,35 @@
+# ===== 环境变量 / 密钥（含敏感信息）=====
+.env
+.env.*
+!.env.example          # 示例文件保留，方便他人配置
+
+# ===== 运行时配置（SSH 密钥、管理员账号等敏感数据）=====
+config/*
+!config/.gitkeep       # 保留目录占位文件
+
+# ===== 共享数据目录（用户上传的文件，不应入库）=====
+shared/*
+!shared/.gitkeep       # 保留目录占位文件
+
+keys/                  # 兼容旧位置：SSH 私钥等
+
+# ===== Python 缓存与虚拟环境 =====
+__pycache__/
+*.py[cod]              # *.pyc / *.pyo / *.pyd
+*.egg-info/
+.venv/
+venv/
+
+# ===== 日志与临时/备份文件 =====
+*.log
+*.tmp
+*.bak
+*~
+
+# ===== 编辑器与系统文件 =====
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

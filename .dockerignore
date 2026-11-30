@@ -1,0 +1,6 @@
+.env
+config/
+shared/
+keys/
+__pycache__/
+*.pyc

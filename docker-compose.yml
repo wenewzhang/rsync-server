@@ -1,0 +1,19 @@
+services:
+  rsync-server:
+    image: wenewboy/rsync-server:latest
+    container_name: rsync-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./shared:/data:ro
+      # 多模块示例: 取消注释并在 .env 中设置
+      # RSYNC_MODULES=shared:/data,photos:/photos,movies:/movies
+      # - ./photos:/photos:ro
+      # - ./movies:/movies:ro
+      - ./config:/config
+      - ./scripts/manage-user.sh:/usr/local/bin/manage-user.sh:ro
+    ports:
+      - "${RSYNC_PORT:-873}:${RSYNC_PORT:-873}"
+      - "${SSH_PORT:-2222}:${SSH_PORT:-2222}"
+      - "${WEBUI_PORT:-8888}:${WEBUI_PORT:-8888}"
