@@ -59,7 +59,7 @@ ports:
 | `SSH_PORT` | SSH rsync 映射到主机的端口 | 2222 |
 | `WEBUI_PORT` | WebUI 管理界面映射到主机的端口 | 8888 |
 | `RSYNC_USER` | 访问用户名 | rsyncuser |
-| `RSYNC_PASSWORD` | 密码，留空则禁用密码登录 | changeit |
+| `RSYNC_PASSWORD` | 密码，留空则禁用密码登录（不影响 SSH 密钥登录） | changeit |
 | `RSYNC_MODULE` | rsync 模块名（单模块时使用） | shared |
 | `RSYNC_MODULES` | 多模块列表，格式 `名称:路径,名称:路径` | 空（回退到 `RSYNC_MODULE`/`DATA_DIR`） |
 | `DATA_DIR` | 容器内共享目录 | /data |
@@ -203,6 +203,32 @@ docker exec -i rsync-server /usr/local/bin/manage-user.sh addkey alice < ./keys/
 > 注意：运行时新增的用户需要相应更新 `/etc/rsync/rsyncd.conf` 的 `auth users` 与
 > secrets 文件才会对 rsync daemon 生效；SSH 方式新增用户/公钥可直接生效。
 > 持久化配置请优先使用 `.env` 并重建容器。
+
+## 故障排查：SSH 报 "User xxx not allowed because account is locked"
+
+旧版本在 `RSYNC_PASSWORD` 留空时会对账号执行 `passwd -l`。由于 sshd 使用
+`UsePAM no`，锁定的账号连公钥认证也会被拒绝，日志表现为：
+
+```
+User rsyncuser not allowed because account is locked
+Connection closed by invalid user rsyncuser <IP> port <PORT> [preauth]
+```
+
+解决办法（任选其一）：
+
+- 升级到本版本并**重建容器**：启动脚本会把无密码账号的 shadow 字段设为 `*`
+  （禁止密码登录，但账号未锁定），密钥登录恢复正常。
+- 不想重建时，可在容器内直接解锁（无需重启 sshd）：
+
+  ```bash
+  docker exec -it rsync-server usermod -p '*' rsyncuser
+  ```
+
+- 或者临时给账号设置一个密码（同样会解锁账号；`PasswordAuthentication no` 仍然禁止密码登录）：
+
+  ```bash
+  docker exec -it rsync-server /usr/local/bin/manage-user.sh passwd rsyncuser
+  ```
 
 ## 只读说明
 

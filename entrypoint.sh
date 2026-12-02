@@ -45,8 +45,15 @@ if [ -n "$RSYNC_PASSWORD" ]; then
     log "setting password for $RSYNC_USER"
     printf '%s:%s\n' "$RSYNC_USER" "$RSYNC_PASSWORD" | chpasswd
 else
-    log "RSYNC_PASSWORD not set: password login disabled"
-    passwd -l "$RSYNC_USER" >/dev/null 2>&1 || true
+    log "RSYNC_PASSWORD not set: password login disabled (public key still works)"
+    # Do NOT lock the account. sshd runs with "UsePAM no", and in that mode it
+    # rejects *every* authentication method (including public keys) for accounts
+    # whose shadow password field starts with '!' — producing:
+    #   "User <user> not allowed because account is locked"
+    # A literal '*' means "password login impossible, account not locked", so
+    # key-based rsync over SSH keeps working while password auth stays off
+    # (PasswordAuthentication is already set to no/yes via SSH_PASSWORD_AUTH).
+    usermod -p '*' "$RSYNC_USER"
 fi
 
 SECRETS_FILE=/etc/rsync/rsyncd.secrets
