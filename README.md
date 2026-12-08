@@ -49,6 +49,22 @@ ports:
   - "${WEBUI_PORT:-8888}:8888"
 ```
 
+## 在 OneNAS Web 界面创建容器
+
+在 OneNAS 的「应用 → 容器」页面手动创建容器：
+镜像 `docker.io/wenewboy/rsync-server:latest`(在搜索框里输入wenewboy可以快速找到)，
+
+需要设置环境变量（如 `RSYNC_MODULES`）、容器里的数据集如果是: /jimmyzhang
+```
+RSYNC_MODULES = jimmyzhang:/jimmyzhang
+```
+如果有多个,用逗号分开!
+
+端口映射（873 / 2222 / 8888）与卷映射（宿主机共享目录 → 容器内 `/jimmyzhang`，
+
+
+![在 OneNAS 中创建 rsync-server 容器](images/create-rsync-server-on-onenas.webp)
+
 ## 配置
 
 编辑 `.env`：
